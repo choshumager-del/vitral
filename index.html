@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Vitral: rompecabezas de arte</title>
+<link rel="manifest" href="manifest.json"><link rel="icon" href="icon-192.png"><meta name="theme-color" content="#14323c">
+<meta name="claude:search" content="Juego de arte para celular en el que se arrastran objetos a contornos para armar escenas animadas con historia. Tiene galería, reto diario, pistas y escenas navideñas.">
+<style>
+:root{color-scheme:light;--bg:#e4edf0;--ink:#14323c;--tray:#c7d9de;--go:#a8325e;--on:#fff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#10242c;--ink:#e4edf0;--tray:#1c3843;--go:#f08bb0;--on:#10242c}}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;gap:8px;overflow:auto;user-select:none}
+.row{width:min(94vw,420px);display:flex;justify-content:space-between;align-items:center;gap:6px}
+h1{font:700 22px Georgia,serif;margin:6px 0 0}
+button{border:0;border-radius:20px;background:var(--go);color:var(--on);padding:9px 14px;font:600 14px system-ui}
+#board{width:min(94vw,420px,40vh);aspect-ratio:4/5;border-radius:8px;touch-action:none;flex:none}
+#tray{height:160px;flex-wrap:wrap;background:var(--tray);border-radius:12px;justify-content:space-around;flex:none}
+#tray canvas{width:22%;height:76px;object-fit:contain;touch-action:none}
+.drag{position:fixed;pointer-events:none;z-index:9;filter:drop-shadow(0 8px 6px #0007)}
+#story{min-height:40px;text-align:center;margin:0;width:min(94vw,420px)}
+#gallery{position:fixed;inset:0;background:var(--bg);overflow:auto;padding:max(20px,env(safe-area-inset-top)) 20px;display:none;z-index:5}
+#gallery button{display:block;width:100%;margin:10px 0;text-align:left}
+</style></head><body>
+<div class="row"><h1 id="name"></h1><span id="info" aria-live="polite"></span></div>
+<canvas id="board" width="600" height="750" aria-label="Escena por completar"></canvas>
+<p id="story"></p>
+<div id="tray" class="row"></div>
+<div class="row"><button id="menu">Galería</button><button id="hint"></button><button id="next">Siguiente</button></div>
+<div id="gallery"></div>
+<script>
+const $=id=>document.getElementById(id),board=$('board'),g=board.getContext('2d'),tray=$('tray');
+// objetos: emoji,x,y,tamaño (en orden de capas)
+const S=[
+['Nochebuena','#1b2a5c','#eef4fb','La cena está lista y alguien tocó a la puerta.','🌙,490,100,90 🏠,150,420,250 🎄,420,450,290 ⭐,420,285,70 ⛄,110,620,150 🎁,340,625,100 🎁,480,640,90 🦌,235,640,130'],
+['Año Nuevo','#0d0f2b','#5a3470','Doce campanadas y un deseo para cada quien.','🎆,140,140,180 🎇,450,190,170 🕛,300,290,110 🏙️,300,480,260 🥂,300,640,150 🎉,100,620,130 🎈,520,520,120'],
+['Arrecife','#7fd3e6','#0b4f6c','El pulpo encontró la llave que todos buscaban.','⛵,420,110,130 🐠,140,290,100 🐢,420,350,160 🐡,230,450,90 🐙,160,620,170 🗝️,320,660,70 🐚,450,660,90 🪸,540,590,140'],
+['Jardín','#8fd0f0','#4f9d5a','La primavera llegó antes de tiempo.','☀️,110,110,120 🌈,390,170,230 🌳,130,420,270 🏡,440,430,220 🦋,300,330,80 🌷,120,640,120 🐈,310,620,140 🌻,490,630,150'],
+['Viaje lunar','#05061a','#2b2d5e','Un saludo desde muy, muy lejos.','🪐,130,160,160 ☄️,470,120,110 🌍,470,310,130 🚀,170,380,190 🛰️,320,230,80 👨‍🚀,370,500,150 🌕,300,700,230 👽,130,610,110']
+].map(a=>({name:a[0],a:a[1],b:a[2],story:a[3],items:a[4].split(' ').map(t=>{const p=t.split(',');return{e:p[0],x:+p[1],y:+p[2],s:+p[3]}})}));
+const SH={window:'r,-42,-48,84,96,#f4ead8;r,-36,-42,72,84,#23386b;r,-2,-42,4,84,#f4ead8;r,-36,-2,72,4,#f4ead8;c,18,-22,9,#ffe9a0',shelf:'r,-50,10,100,7,#6b4226;r,-38,17,6,14,#6b4226;r,32,17,6,14,#6b4226',table:'r,-50,-12,100,10,C;r,-42,-2,9,44,C;r,33,-2,9,44,C',chair:'r,-32,-48,54,60,C;r,-42,4,80,26,C;c,-40,4,10,C;r,-36,30,7,16,#4a2a18;r,25,30,7,16,#4a2a18',rug:'r,-50,-16,100,32,C;r,-42,-10,84,20,#f1d9a7;r,-30,-5,60,10,C',clock:'c,0,0,46,C;c,0,0,37,#fff8e8;r,-2,-28,4,30,#222;r,0,-2,20,4,#222',frame:'r,-34,-46,68,92,C;r,-27,-39,54,78,#f7f1e3;c,0,-8,15,#7a4b33;r,-6,4,12,28,#7a4b33',book:'r,-14,-40,28,80,C;r,-14,-28,28,6,#f4e3b0;r,-14,22,28,6,#f4e3b0',candle:'r,-11,-10,22,50,C;c,0,-24,9,#ffb52e;c,0,-20,5,#fff3a6;r,-20,36,40,6,#8a6a2f',cake:'c,-20,0,18,#f2b84b;c,20,0,18,#f2b84b;r,-38,0,76,18,#f2b84b;r,-36,-12,72,12,#fff;c,0,-16,7,#d6334c;r,-48,16,96,5,#e8e8ee',vase:'c,0,18,22,C;r,-10,-18,20,26,C;r,-15,-24,30,7,C;c,-10,-34,9,#e2556f;c,9,-40,9,#f5a742',sock:'r,-14,-42,28,56,C;r,-14,10,48,28,C;r,-16,-46,32,12,#fff',gift:'r,-36,-18,72,58,C;r,-41,-26,82,14,C;r,-6,-26,12,66,#ffe08a;c,-12,-32,9,#ffe08a;c,12,-32,9,#ffe08a',mug:'r,-22,-22,40,48,C;c,22,0,15,C;c,22,0,7,#f1d9a7',cat:'c,0,16,24,C;c,0,-14,18,C;r,-18,-38,10,20,C;r,8,-38,10,20,C;c,-7,-16,3,#222;c,7,-16,3,#222;r,20,28,24,8,C'};
+S.unshift({name:'La sala de la abuela',a:'#8b9a9c',b:'#8b9a9c',room:1,story:'Ya están todos los regalos: que empiece la Nochebuena.',items:'rug,300,660,340,#a33b45,0 window,120,180,190,#000,0 shelf,440,180,220,#000,0 table,300,520,250,#7a4a2a,0 chair,75,520,160,#d9772b,0 clock,285,90,90,#8c2f39,1 frame,265,260,110,#6b4226,1 frame,360,285,90,#b8862f,1 frame,520,310,100,#2f5d50,1 book,365,170,80,#8c2f39,1 book,390,174,70,#2f5d50,1 book,413,170,80,#34508c,1 vase,510,160,90,#3f7f93,1 cake,300,475,100,#000,1 candle,215,465,80,#f3ecd8,1 candle,390,471,66,#e9b9b0,1 cat,75,490,100,#555a66,2 sock,215,540,65,#c0392b,2 sock,300,535,55,#2f7d5c,2 sock,385,540,65,#c0392b,2 gift,475,610,110,#34508c,2 gift,545,650,80,#8c2f39,2 gift,130,645,90,#2f7d5c,2 mug,330,665,60,#e8e1cf,2'.split(' ').map(t=>{const p=t.split(',');return{t:p[0],x:+p[1],y:+p[2],s:+p[3],c:p[4],l:+p[5]}})});
+function room(){for(let x=0;x<600;x+=60){g.fillStyle='#d8cf9d';g.fillRect(x+28,0,5,480);g.fillStyle='#c9c49c';for(let y=30+(x%120)/3;y<470;y+=80){g.beginPath();g.ellipse(x,y,4,11,0,0,7);g.fill()}}g.fillStyle='#6e4630';g.fillRect(0,480,600,270);g.fillStyle='#4f3020';for(let r=0;r<8;r++){g.fillRect(0,480+r*34,600,3);for(let x=(r*83)%150;x<600;x+=150)g.fillRect(x,480+r*34,3,34)}}
+function outline(src,col){const n=src.width,c=document.createElement('canvas');c.width=c.height=n;const x=c.getContext('2d');for(let a=0;a<8;a++)x.drawImage(src,4*Math.cos(a*.785),4*Math.sin(a*.785));x.globalCompositeOperation='destination-out';x.drawImage(src,0,0);const r=Math.random()*6;for(let k=0;k<3;k++){x.beginPath();x.moveTo(n/2,n/2);x.arc(n/2,n/2,n,r+k*2.1,r+k*2.1+1.2);x.fill()}x.globalCompositeOperation='source-in';x.fillStyle=col;x.fillRect(0,0,n,n);return c}
+const lvl=()=>Math.min(...queue.map(o=>o.l));
+let save={done:[],trophies:[]};
+try{save=Object.assign(save,JSON.parse(localStorage.getItem('vitral2')))}catch(e){}
+const store=()=>{try{localStorage.setItem('vitral2',JSON.stringify(save))}catch(e){}};
+const d=new Date(),today=d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate(),daily=(d.getDate()+d.getMonth())%S.length;
+let cur=0,isDaily=false,placed,queue,hint,hints,anim;
+function sprite(o,gray){const c=document.createElement('canvas'),n=Math.ceil(o.s*1.3);c.width=c.height=n;const x=c.getContext('2d');if(o.t){x.translate(n/2,n/2);x.scale(o.s/100,o.s/100);SH[o.t].split(';').forEach(p=>{const v=p.split(','),k=v.shift(),f=v.pop();x.fillStyle=f=='C'?o.c:f;if(k=='r')x.fillRect(...v.map(Number));else{x.beginPath();x.arc(+v[0],+v[1],+v[2],0,7);x.fill()}})}else{x.font=o.s+'px sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(o.e,n/2,n/2)}if(gray){x.globalCompositeOperation='source-in';x.fillStyle='#8a9aa0';x.fillRect(0,0,n,n)}return c}
+function put(o,c,dy=0){g.drawImage(c,o.x-c.width/2,o.y-c.height/2+dy)}
+function start(i,asDaily){
+ cur=i;isDaily=!!asDaily;cancelAnimationFrame(anim);hint=null;hints=3;
+ const sc=S[i];sc.items.forEach((o,i)=>{o.l??=Math.floor(i/3);o.img=sprite(o);o.ghost=outline(o.img,sc.room?'#141414':'#fff')});
+ placed=new Set();queue=[...sc.items].sort(()=>Math.random()-.5).sort((a,b)=>a.l-b.l);
+ $('name').textContent=sc.name;$('story').textContent=isDaily?'Reto de hoy: complétalo y gana un trofeo.':'';
+ fill();draw(0)}
+function draw(t){
+ const sc=S[cur],win=!queue.length,q=g.createLinearGradient(0,0,0,750);q.addColorStop(0,sc.a);q.addColorStop(1,sc.b);
+ g.fillStyle=q;g.fillRect(0,0,600,750);if(sc.room)room();
+ sc.items.forEach((o,i)=>{
+  if(placed.has(o))put(o,o.img,win?Math.sin(t/400+i)*8:0);
+  else if(o.l<=lvl()){put(o,o.ghost);if(o===hint){g.strokeStyle='#ffd23f';g.lineWidth=8;g.beginPath();g.arc(o.x,o.y,o.s*.65,0,7);g.stroke()}}});
+ if(win){g.fillStyle='#fff';for(let i=0;i<30;i++){g.beginPath();g.arc((i*149)%600,(t/14+i*97)%750,2+i%3,0,7);g.fill()}}
+ $('info').textContent=win?'¡Completo!':placed.size+' de '+sc.items.length;
+ $('hint').textContent='Pista ('+hints+')'}
+function finish(){
+ if(!save.done.includes(cur))save.done.push(cur);
+ if(isDaily&&!save.trophies.includes(today))save.trophies.push(today);
+ store();$('story').textContent=S[cur].story;
+ const still=matchMedia('(prefers-reduced-motion:reduce)').matches,step=t=>{draw(still?0:t);if(!still)anim=requestAnimationFrame(step)};
+ anim=requestAnimationFrame(step)}
+function fill(){tray.textContent='';queue.slice(0,8).forEach(o=>{
+ const el=sprite(o);tray.append(el);
+ el.onpointerdown=e=>{
+  e.preventDefault();el.setPointerCapture(e.pointerId);
+  const s=board.clientWidth/600,n=el.width*s,f=sprite(o);f.className='drag';f.style.width=f.style.height=n+'px';document.body.append(f);el.style.opacity=.2;
+  let x,y;const move=ev=>{x=ev.clientX;y=ev.clientY-n/2-20;f.style.left=x-n/2+'px';f.style.top=y-n/2+'px'};move(e);
+  el.onpointermove=move;
+  el.onpointerup=el.onpointercancel=ev=>{
+   const b=board.getBoundingClientRect();f.remove();el.style.opacity=1;el.onpointermove=el.onpointerup=el.onpointercancel=null;
+   if(ev.type=='pointerup'&&o.l<=lvl()&&Math.hypot((x-b.left)/s-o.x,(y-b.top)/s-o.y)<45){
+    placed.add(o);queue.splice(queue.indexOf(o),1);hint=null;if(navigator.vibrate)navigator.vibrate(30);fill();draw(0);if(!queue.length)finish()}}}})}
+function gallery(){
+ const G=$('gallery');G.textContent='';G.style.display='block';
+ const add=(t,fn)=>{const b=document.createElement('button');b.textContent=t;b.onclick=()=>{G.style.display='none';fn&&fn()};G.append(b)};
+ const h=document.createElement('h1');h.textContent='Trofeos: '+save.trophies.length;G.append(h);
+ add('🏆 Reto diario: '+S[daily].name,()=>start(daily,true));
+ S.forEach((s,i)=>add((/Noche|Año/.test(s.name)?'🎄 Temporada: ':'')+s.name+(save.done.includes(i)?' ✓':''),()=>start(i)));
+ add('Volver')}
+$('menu').onclick=gallery;
+$('hint').onclick=()=>{if(hints&&queue.length&&hint!==queue[0]){hint=queue[0];hints--;draw(0)}};
+$('next').onclick=()=>start((cur+1)%S.length);
+start(0);
+</script><script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js')</script>
+</body></html>
