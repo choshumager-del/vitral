@@ -19,15 +19,31 @@ button{border:0;border-radius:20px;background:var(--go);color:var(--on);padding:
 #story{min-height:40px;text-align:center;margin:0;width:min(94vw,420px)}
 #gallery{position:fixed;inset:0;background:var(--bg);overflow:auto;padding:max(20px,env(safe-area-inset-top)) 20px;display:none;z-index:5}
 #gallery button{display:block;width:100%;margin:10px 0;text-align:left}
+#home{position:fixed;inset:0;background:var(--bg);display:flex;flex-direction:column;z-index:5}
+#page{flex:1;overflow:auto;padding:max(12px,env(safe-area-inset-top)) 14px 20px}
+#tabs{display:flex;background:var(--tray);padding-bottom:env(safe-area-inset-bottom)}
+#tabs button{flex:1;background:none;color:var(--ink);border-radius:0;padding:14px}
+#tabs button[aria-current]{color:var(--go);box-shadow:inset 0 3px var(--go)}
+.top{display:flex;justify-content:space-between;align-items:center}
+.cards{display:flex;gap:10px;overflow:auto;margin:12px 0}
+#home .card{flex:0 0 68%;text-align:left;border-radius:16px;padding:16px;color:#fff;background:#a32638;font-size:18px}
+#home .card+.card{background:#2b4a9b}
+.goals{background:var(--tray);border-radius:14px;padding:12px}
+.goals div{display:flex;justify-content:space-around;text-align:center}
+progress{width:100%;accent-color:var(--go)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#home .lv{padding:0;background:var(--tray);color:var(--ink);border-radius:10px;overflow:hidden}
+.lv canvas{width:100%;display:block}.lv span{display:block;padding:7px}
+.lock canvas{filter:grayscale(1) opacity(.3)}
 </style></head><body>
 <div class="row"><h1 id="name"></h1><span id="info" aria-live="polite"></span></div>
 <canvas id="board" width="600" height="750" aria-label="Escena por completar"></canvas>
 <p id="story"></p>
 <div id="tray" class="row"></div>
-<div class="row"><button id="menu">Galería</button><button id="hint"></button><button id="next">Siguiente</button></div>
-<div id="gallery"></div>
+<div class="row"><button id="menu">Inicio</button><button id="hint"></button><button id="next">Siguiente</button></div>
+<div id="home"><div id="page"></div><nav id="tabs"></nav></div>
 <script>
-const $=id=>document.getElementById(id),board=$('board'),g=board.getContext('2d'),tray=$('tray');
+const $=id=>document.getElementById(id),board=$('board');let g=board.getContext('2d'),tray=$('tray');
 // objetos: emoji,x,y,tamaño (en orden de capas)
 const S=[
 ['Nochebuena','#1b2a5c','#eef4fb','La cena está lista y alguien tocó a la puerta.','🌙,490,100,90 🏠,150,420,250 🎄,420,450,290 ⭐,420,285,70 ⛄,110,620,150 🎁,340,625,100 🎁,480,640,90 🦌,235,640,130'],
@@ -62,11 +78,16 @@ function draw(t){
   else if(o.l<=lvl()){put(o,o.ghost);if(o===hint){g.strokeStyle='#ffd23f';g.lineWidth=8;g.beginPath();g.arc(o.x,o.y,o.s*.65,0,7);g.stroke()}}});
  if(win){g.fillStyle='#fff';for(let i=0;i<30;i++){g.beginPath();g.arc((i*149)%600,(t/14+i*97)%750,2+i%3,0,7);g.fill()}}
  $('info').textContent=win?'¡Completo!':placed.size+' de '+sc.items.length;
- $('hint').textContent='Pista ('+hints+')'}
+ $('hint').textContent='Pista ('+(hints+(save.bonus||0))+')'}
+const key=x=>x.getFullYear()+'-'+(x.getMonth()+1)+'-'+x.getDate(),yesterday=key(new Date(Date.now()-864e5));
+function day(){if(!save.day||save.day.d!==today)save.day={d:today,n:0,daily:0,hint:0,gift:0};return save.day}
+function goals(){const y=day(),list=[[Math.min(y.n,3),3,'Niveles'],[y.daily,1,'Reto diario'],[y.hint,1,'Usa pista']];return{list,pct:Math.round(list.reduce((a,x)=>a+x[0]/x[1],0)/3*100)}}
+function reward(){if(goals().pct==100&&!day().gift){day().gift=1;save.bonus=(save.bonus||0)+2}store()}
 function finish(){
  if(!save.done.includes(cur))save.done.push(cur);
- if(isDaily&&!save.trophies.includes(today))save.trophies.push(today);
- store();$('story').textContent=S[cur].story;
+ if(isDaily){day().daily=1;if(!save.trophies.includes(today))save.trophies.push(today)}
+ day().n++;if(save.last!==today){save.streak=save.last===yesterday?(save.streak||0)+1:1;save.last=today}
+ reward();$('story').textContent=S[cur].story;
  const still=matchMedia('(prefers-reduced-motion:reduce)').matches,step=t=>{draw(still?0:t);if(!still)anim=requestAnimationFrame(step)};
  anim=requestAnimationFrame(step)}
 function fill(){tray.textContent='';queue.slice(0,8).forEach(o=>{
@@ -80,16 +101,29 @@ function fill(){tray.textContent='';queue.slice(0,8).forEach(o=>{
    const b=board.getBoundingClientRect();f.remove();el.style.opacity=1;el.onpointermove=el.onpointerup=el.onpointercancel=null;
    if(ev.type=='pointerup'&&o.l<=lvl()&&Math.hypot((x-b.left)/s-o.x,(y-b.top)/s-o.y)<45){
     placed.add(o);queue.splice(queue.indexOf(o),1);hint=null;if(navigator.vibrate)navigator.vibrate(30);fill();draw(0);if(!queue.length)finish()}}}})}
-function gallery(){
- const G=$('gallery');G.textContent='';G.style.display='block';
- const add=(t,fn)=>{const b=document.createElement('button');b.textContent=t;b.onclick=()=>{G.style.display='none';fn&&fn()};G.append(b)};
- const h=document.createElement('h1');h.textContent='Trofeos: '+save.trophies.length;G.append(h);
- add('🏆 Reto diario: '+S[daily].name,()=>start(daily,true));
- S.forEach((s,i)=>add((/Noche|Año/.test(s.name)?'🎄 Temporada: ':'')+s.name+(save.done.includes(i)?' ✓':''),()=>start(i)));
- add('Volver')}
-$('menu').onclick=gallery;
-$('hint').onclick=()=>{if(hints&&queue.length&&hint!==queue[0]){hint=queue[0];hints--;draw(0)}};
-$('next').onclick=()=>start((cur+1)%S.length);
-start(0);
+const NEED={4:2,5:4},open=i=>save.done.length>=(NEED[i]||0);
+function el(tag,cls,text,parent){const e=document.createElement(tag);e.className=cls;e.textContent=text;parent.append(e);return e}
+function thumb(i,done){const c=document.createElement('canvas');c.width=240;c.height=300;const old=g,sc=S[i];g=c.getContext('2d');g.scale(.4,.4);
+ const q=g.createLinearGradient(0,0,0,750);q.addColorStop(0,sc.a);q.addColorStop(1,sc.b);g.fillStyle=q;g.fillRect(0,0,600,750);if(sc.room)room();
+ if(!done)g.globalAlpha=.18;sc.items.forEach(o=>put(o,sprite(o)));g=old;return c}
+function play(i,daily){cancelAnimationFrame(anim);$('home').style.display='none';start(i,daily)}
+function card(i,title,parent,daily){const b=el('button','lv'+(open(i)?'':' lock'),'',parent);b.append(thumb(i,save.done.includes(i)));
+ el('span','',open(i)?title+(save.done.includes(i)?' ✓':''):'🔒 Completa '+NEED[i]+' niveles',b);b.disabled=!open(i);b.onclick=()=>play(i,daily)}
+function home(tab='Inicio'){
+ cancelAnimationFrame(anim);$('home').style.display='flex';const P=$('page');P.textContent='';
+ const nav=$('tabs');nav.textContent='';['Inicio','Desafíos','Yo'].forEach(t=>{const b=el('button','',t,nav);if(t==tab)b.setAttribute('aria-current','page');b.onclick=()=>home(t)});
+ const top=el('div','top','',P);el('h1','',tab,top);el('b','',(save.last===today||save.last===yesterday?save.streak:0)+' 🔥',top);
+ if(tab=='Inicio'){
+  const cs=el('div','cards','',P);
+  [[1,'🎄 Navidad',11,26],[2,'🎆 Año Nuevo',0,2]].forEach(([i,name,m,dd])=>{const now=new Date();let end=new Date(now.getFullYear(),m,dd);if(end<now)end.setFullYear(end.getFullYear()+1);const left=Math.ceil((end-now)/36e5);if(left<720){const b=el('button','card',name+' · quedan '+Math.floor(left/24)+'d '+left%24+'h',cs);b.onclick=()=>play(i)}});
+  const G=goals(),box=el('div','goals','',P);el('b','','Objetivos de hoy (premio: 2 pistas 🎁)',box);const r=el('div','','',box);G.list.forEach(x=>el('p','',x[0]+'/'+x[1]+' '+x[2],r));const pr=el('progress','','',box);pr.max=100;pr.value=G.pct;
+  el('h2','','Niveles',P);const gr=el('div','grid','',P);S.forEach((s,i)=>card(i,s.name,gr));
+  el('h2','','Premium',P);const pg=el('div','grid','',P);['El castillo','Bosque mágico'].forEach(n=>{const b=el('button','lv','',pg);el('span','','💎 '+n+' (próximamente)',b);b.disabled=true})}
+ else if(tab=='Desafíos'){el('p','','Completa el reto de hoy y gana un trofeo.',P);card(daily%4,'Reto de hoy: '+S[daily%4].name,el('div','grid','',P),true)}
+ else{el('p','','🏆 Trofeos: '+save.trophies.length,P);el('p','','✅ Niveles completados: '+save.done.length+' de '+S.length,P);el('p','','💡 Pistas extra: '+(save.bonus||0),P)}}
+$('menu').onclick=()=>home();
+$('hint').onclick=()=>{if((hints||save.bonus)&&queue.length&&hint!==queue[0]){hint=queue[0];if(hints)hints--;else save.bonus--;day().hint=1;reward();draw(0)}};
+$('next').onclick=()=>{let i=(cur+1)%S.length;while(!open(i))i=(i+1)%S.length;start(i)};
+home();
 </script><script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js')</script>
 </body></html>
